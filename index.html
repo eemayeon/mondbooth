@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#231F1E">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mondbooth">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Mondbooth</title>
+<!-- ./build.sh → 맥 앱 dist/Mondbooth.dmg, 아이폰용 웹앱 dist/web (HTTPS로 올려야 카메라가 열림)  ·  브라우저로 열 땐: python3 -m http.server 8000 → http://localhost:8000 -->
+<style>
+:root{--bg:#231F1E;--text:#E8E5DF;--sub:#C6C0B9;--label:#A49A87;--muted:#968F83;--hover:#AD9E90;--line:#705E46;
+  --red:#4D1717;--green:#174D38;
+  --serif:Didot,"Bodoni 72",Baskerville,Georgia,serif;--mono:Menlo,"Courier New",monospace}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:12px/1.6 var(--mono);min-height:100vh}
+header{display:flex;justify-content:space-between;align-items:baseline;padding:20px 32px;border-bottom:1px solid var(--line)}
+h1{font:400 30px var(--serif);letter-spacing:.06em}
+header span,.hint,h3,.desc{color:var(--muted);letter-spacing:.2em;font-size:10px;font-weight:400}
+main{display:grid;grid-template-columns:1fr 360px;gap:36px;padding:28px 32px}
+.stage{display:flex;flex-direction:column;align-items:center;gap:18px;min-width:0}
+.viewport{position:relative;line-height:0}
+#sheet{display:block;max-width:100%;max-height:calc(100vh - 210px);background:#1A1716;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+#prog{color:var(--text);background:rgba(35,31,30,.8);position:absolute;top:12px;left:12px;padding:7px 10px;font-size:11px;letter-spacing:.25em;line-height:1}
+#prog:empty{display:none}
+#msg{position:absolute;inset:0;white-space:pre-line;display:grid;place-items:center;padding:40px;text-align:center;line-height:1.8;color:var(--sub);background:rgba(35,31,30,.85)}
+#msg:empty{display:none}
+#flash{position:absolute;inset:0;background:#FFF8EE;opacity:0;pointer-events:none;transition:opacity .6s}
+#flash.on{opacity:.85;transition:none}
+.actions{display:flex;gap:10px}
+button,label.ghost{font:inherit;font-size:11px;letter-spacing:.2em;cursor:pointer;border-radius:0}
+.primary{background:var(--red);color:var(--text);border:1px solid var(--red);padding:14px 36px}
+.primary:hover,.ghost:hover{border-color:var(--hover)}
+.ghost{background:none;border:1px solid var(--line);padding:13px 22px;color:var(--text)}
+aside{display:flex;flex-direction:column;gap:16px}
+h3{margin-bottom:8px;color:var(--label)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{background:none;color:var(--sub);border:1px solid var(--line);padding:7px 11px;letter-spacing:.04em}
+.chips button:hover{border-color:var(--hover);color:var(--text)}
+.chips button.on{background:var(--green);color:var(--text);border-color:var(--green)}
+.chips button:disabled{opacity:.3;cursor:default;border-color:var(--line);color:var(--sub)}
+.chips .br{flex-basis:100%;height:4px}
+.group.off{opacity:.3;pointer-events:none}
+.desc{margin-top:8px;letter-spacing:.04em}
+.busy aside,.busy .actions{pointer-events:none;opacity:.45}
+@media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){ /* 아이폰: 미리보기 한 화면 + 아래 고정 버튼 */
+  header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px}h1{font-size:24px}header span,.hint{display:none}
+  main{gap:22px;padding:14px 16px calc(150px + env(safe-area-inset-bottom))}
+  #sheet{max-height:calc(100svh - 220px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  .actions{position:fixed;z-index:1;inset:auto 0 0;flex-wrap:wrap;gap:8px;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+  button,label.ghost{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+  .busy .actions{opacity:1}.busy .actions>*{opacity:.45}
+  .actions .primary{flex:1 0 100%}.actions .ghost{flex:1;padding:13px 4px;text-align:center;letter-spacing:.06em}
+  .chips{gap:8px}.chips button{font-size:13px;padding:12px 14px}.chips .br{display:none}
+}
+</style>
+</head>
+<body>
+<header><h1>Mondbooth</h1><span>A QUIET DECEMBER · PHOTO BOOTH</span></header>
+<main>
+  <section class="stage">
+    <div class="viewport">
+      <canvas id="sheet"></canvas>
+      <div id="prog"></div><p id="msg"></p><div id="flash"></div>
+    </div>
+    <div class="actions">
+      <button id="shoot" class="primary">촬영 시작</button>
+      <label class="ghost">사진 불러오기<input id="file" type="file" accept="image/*" multiple hidden></label>
+      <button id="save" class="ghost">PNG 저장</button>
+      <button id="reset" class="ghost" hidden>리셋</button>
+    </div>
+    <p class="hint">SPACE 촬영 · PHOTO BOOTH 사진을 끌어다 놓아도 돼요</p>
+  </section>
+  <aside>
+    <div id="controls"></div>
+  </aside>
+</main>
+<script>
+const CREAM = '#F8F4EC', SERIF = 'Didot, "Bodoni 72", Baskerville, Georgia, serif'
+const pad2 = v => String(v).padStart(2, '0')
+
+/* ───────── effects ───────── */
+function bw(c, w, h) { // 흑백, 밝기 6~96%를 전체 범위로 늘려 대비를 줌
+  const im = c.getImageData(0, 0, w, h), d = im.data
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = (d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114 - 15.3) / .9
+  c.putImageData(im, 0, 0)
+}
+const FILTERS = {
+  normal: { name: 'Normal', desc: '효과 없음' },
+  bw:     { name: 'Black & White', desc: '흑백', fx: bw },
+}
+
+/* ───────── frames ─────────
+   m = (n, phone) => [좌우(시트 폭 비율), 위, 아래, 컷 간격(시트 높이 비율)], 없으면 SHEETS·PHONE의 기본 여백
+   r = 사진 가로÷세로(없으면 SHEETS 값), bg = 사진 아래, fg = 사진 위, clip = 프레임 고유의 컷 모양,
+   printShapes = 인화에서도 사진 모양(사각·하트·퍼즐)을 고를 수 있음 */
+const SANS = 'system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif'
+const HEART = 1.05 // 하트 가로÷세로
+const RED = '#9B1E26', PAPER = '#F6F1EA', PIXEL = '#D0202A'
+const rr = (c, x, y, w, h, r) => { c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath() }
+let GRAIN
+function grain(c, W, H, a) { // 종이 질감: 노이즈 타일을 overlay로 얹음
+  if (!GRAIN) {
+    GRAIN = Object.assign(document.createElement('canvas'), { width: 128, height: 128 })
+    const g = GRAIN.getContext('2d'), im = g.createImageData(128, 128)
+    for (let i = 0; i < im.data.length; i += 4) { im.data[i] = im.data[i + 1] = im.data[i + 2] = Math.random() * 255; im.data[i + 3] = 255 }
+    g.putImageData(im, 0, 0)
+  }
+  c.save(); c.globalAlpha = a; c.globalCompositeOperation = 'overlay'; c.fillStyle = c.createPattern(GRAIN, 'repeat'); c.fillRect(0, 0, W, H); c.restore()
+}
+function fillTexture(c, img, W, H) { // 가로·세로 반복, 홀수 타일은 뒤집어 이음새를 맞춤
+  c.fillStyle = CREAM; c.fillRect(0, 0, W, H)
+  if (!img.naturalWidth) return
+  const tw = Math.min(W, 1200), th = img.naturalHeight * tw / img.naturalWidth
+  for (let y = 0, j = 0; y < H; y += th, j++) for (let x = 0, i = 0; x < W; x += tw, i++) {
+    c.save(); c.translate(x + (i % 2) * tw, y + (j % 2) * th); c.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1)
+    c.drawImage(img, -1, -1, tw + 2, th + 2); c.restore() // 1px씩 겹쳐 이음새에 바탕색이 비치지 않게
+  }
+}
+function outline(c, L, color = '#fff') { // 컷 모양을 따라 얇은 테두리
+  c.strokeStyle = color; c.lineWidth = Math.min(L.W, L.H / 2) * .008
+  L.slots.forEach(({ x, y }, i) => { cellPath(c, x, y, L.cw, L.ch, i); c.stroke() })
+}
+const knit = (name, src) => { // 니트 텍스처 + 컷마다 얇은 흰 테두리
+  const img = Object.assign(new Image(), { src, onload: () => prepare() })
+  return { name, img, printShapes: true, bg: (c, L) => fillTexture(c, img, L.W, L.H), fg: outline }
+}
+
+function bow(c, x, y, s) { // 리본 매듭이 (x, y), s = 고리 반폭
+  c.save(); c.translate(x, y); c.scale(s, s)
+  c.strokeStyle = c.fillStyle = PAPER; c.lineWidth = .075; c.lineCap = c.lineJoin = 'round'; c.beginPath()
+  for (const d of [-1, 1]) {
+    c.moveTo(0, 0); c.bezierCurveTo(d * .3, -.6, d * 1.1, -.75, d * .95, -.22); c.bezierCurveTo(d * .85, .08, d * .35, .05, 0, 0) // 고리
+    c.moveTo(0, 0); c.bezierCurveTo(d * .22, .25, d * .3, .75, d * (d < 0 ? .55 : .75), d < 0 ? 1.2 : 1.35)                     // 꼬리
+  }
+  c.stroke(); c.beginPath(); c.ellipse(0, 0, .11, .085, 0, 0, 2 * Math.PI); c.fill(); c.restore()
+}
+function stamp(c, x, y, w, h, b, hole) { // 우표 테두리: 종이색 사각 + 가장자리에 둥근 구멍
+  const X0 = x - b, Y0 = y - b, X1 = x + w + b, Y1 = y + h + b, r = b * .3
+  c.fillStyle = PAPER; c.fillRect(X0, Y0, X1 - X0, Y1 - Y0); c.fillStyle = hole; c.beginPath()
+  const dots = (ax, ay, bx, by) => {
+    const n = Math.round(Math.hypot(bx - ax, by - ay) / (b * .95))
+    for (let i = 0; i <= n; i++) { const px = ax + (bx - ax) * i / n, py = ay + (by - ay) * i / n; c.moveTo(px + r, py); c.arc(px, py, r, 0, 2 * Math.PI) }
+  }
+  dots(X0, Y0, X1, Y0); dots(X0, Y1, X1, Y1); dots(X0, Y0, X0, Y1); dots(X1, Y0, X1, Y1); c.fill()
+}
+
+const HEART15 = [
+  '..####...####..',
+  '.######.######.',
+  '###############',
+  '###############',
+  '###############',
+  '###############',
+  '###############',
+  '.#############.',
+  '..###########..',
+  '...#########...',
+  '....#######....',
+  '.....#####.....',
+  '......###......',
+  '.......#.......']
+function pixels(x, y, w, h, art) { // 정사각 픽셀로 칸 가운데에 맞춤 → [열 → x, 행 → y]
+  const s = Math.min(w / art[0].length, h / art.length), ox = x + (w - s * art[0].length) / 2, oy = y + (h - s * art.length) / 2
+  return [q => Math.round(ox + q * s), r => Math.round(oy + r * s)]
+}
+const on = (art, q, r) => art[r]?.[q] === '#'
+function pixelHeart(c, x, y, w, h, art = HEART15) {
+  const [X, Y] = pixels(x, y, w, h, art)
+  art.forEach((row, r) => [...row].forEach((_, q) => on(art, q, r) && c.rect(X(q), Y(r), X(q + 1) - X(q), Y(r + 1) - Y(r))))
+}
+function pixelOutline(c, x, y, w, h, art = HEART15) { // 바깥쪽 변만 그음
+  const [X, Y] = pixels(x, y, w, h, art), edge = (q0, r0, q1, r1) => { c.moveTo(X(q0), Y(r0)); c.lineTo(X(q1), Y(r1)) }
+  c.beginPath()
+  art.forEach((row, r) => [...row].forEach((_, q) => {
+    if (!on(art, q, r)) return
+    if (!on(art, q, r - 1)) edge(q, r, q + 1, r)
+    if (!on(art, q, r + 1)) edge(q, r + 1, q + 1, r + 1)
+    if (!on(art, q - 1, r)) edge(q, r, q, r + 1)
+    if (!on(art, q + 1, r)) edge(q + 1, r, q + 1, r + 1)
+  }))
+  c.stroke()
+}
+
+function puzzlePiece(c, x, y, B, sides) { // B = 몸통 한 변, sides = [위, 오른쪽, 아래, 왼쪽] (1 볼록, -1 오목). 비율은 레퍼런스 조각에서 잰 값
+  const C = [[x, y], [x + B, y], [x + B, y + B], [x, y + B]], cr = B * .03
+  c.moveTo(x + cr, y)
+  sides.forEach((s, i) => {
+    const [x0, y0] = C[i], [x1, y1] = C[(i + 1) % 4], ux = x1 - x0, uy = y1 - y0
+    const p = (t, h) => [x0 + ux * (.5 + t) + uy * h * s, y0 + uy * (.5 + t) - ux * h * s] // t = 변 가운데 기준 위치, h = 바깥쪽 높이
+    const [ax, ay] = p(0, .159), angle = t => { const [px, py] = p(t, .081); return Math.atan2(py - ay, px - ax) }
+    c.lineTo(...p(-.12, 0)); c.bezierCurveTo(...p(-.095, 0), ...p(-.078, .045), ...p(-.105, .081))
+    c.arc(ax, ay, B * .131, angle(-.105), angle(.105), s < 0)
+    c.bezierCurveTo(...p(.078, .045), ...p(.095, 0), ...p(.12, 0)); c.arcTo(x1, y1, ...C[(i + 2) % 4], cr)
+  })
+  c.closePath()
+}
+const PIECES = [[-1, 1, -1, 1], [1, -1, 1, -1]] // 왼쪽 = 레퍼런스 조각, 오른쪽 = 요철이 반대인 짝
+const PUZZLE = { w: 2.29, h: 1.58 }              // 좌우로 맞물린 두 조각의 크기 (몸통 = 1, 볼록 = .29)
+function puzzle(c, x, y, w) { // 1컷: 사진 한 장이 두 조각에 이어짐
+  const B = w / PUZZLE.w
+  PIECES.forEach((sides, i) => puzzlePiece(c, x + (.29 + i) * B, y + .29 * B, B, sides))
+}
+
+const FRAMES = {
+  holly:  knit('Holly & Bow', 'frames/holly.jpg'),
+  green:  knit('Green Argyle', 'frames/green-argyle.jpg'),
+  cable:  knit('Red Cable', 'frames/red-cable.jpg'),
+
+  ribbon: { name: 'Red Ribbon', m: (n, phone) => phone ? [.1, .2, .035, .035] : { 1: [.32, 0, 0, 0], 3: [.1, .13, .03, .025], 4: [.044, .17, .04, .045] }[n],
+    bg(c, L) { // 딥레드 + 십자 리본 + 나비매듭 + 우표 테두리
+      const { W, H, slots: [a] } = L, grid = !L.phone && L.n !== 3, rx = Math.round(W * (grid ? .5 : .7)), lw = Math.min(W, H / 2) * .012
+      const ry = L.n === 4 ? L.y0 + L.ch + L.gap / 2 : a.y + L.ch / 2, s = Math.min(W * (grid ? .13 : .2), (L.y0 - (L.phone ? PHONE.top : 0)) / 2.4)
+      c.fillStyle = RED; c.fillRect(0, 0, W, H); c.fillStyle = PAPER
+      c.fillRect(rx - lw / 2, 0, lw, H); c.fillRect(0, ry - lw / 2, W, lw)
+      bow(c, rx, L.y0 - 1.45 * s, s)
+      for (const { x, y, w = L.cw, h = L.ch } of L.puzzle ? [L.puzzle] : L.slots) stamp(c, x, y, w, h, Math.min(W, H / 2) * .025, RED)
+      grain(c, W, H, .12)
+    },
+    fg(c, L) { if (L.puzzle) outline(c, L, PAPER) } },
+
+  pixel: { name: 'Pixel Heart', r: 15 / 14, m: (n, phone) => phone ? [.1, .025, .12, .02] : { 1: [.29, .1, .22, 0], 3: [.08, .07, .17, .02], 4: [.08, .1, .22, .04] }[n],
+    clip: pixelHeart,
+    bg(c, L) {
+      const { W, H, end } = L, foot = H - (L.phone ? PHONE.bottom : 0)
+      c.fillStyle = '#FBF9F6'; c.fillRect(0, 0, W, H); c.fillStyle = PIXEL
+      const fs = Math.min(W * .065, H * .035, (foot - end) * .2), base = foot - Math.min((foot - end) * .2, H * .044) // 1컷도 4컷과 같은 자리
+      c.font = `400 ${fs}px ${SANS}`; ['in', 'the mood', 'for love'].forEach((t, i) => c.fillText(t, W * .6, base - (2 - i) * fs * 1.15))
+      c.font = `700 ${fs * .75}px ${SANS}`; c.fillText('mondbooth', W * .1, base)
+    },
+    fg(c, L) { c.strokeStyle = PIXEL; c.lineWidth = L.cw * .014; c.lineCap = 'square'; for (const { x, y } of L.slots) pixelOutline(c, x, y, L.cw, L.ch) } },
+}
+
+/* ───────── layout: 컷 수마다 시트·사진 비율 고정 (레퍼런스에서 잰 값) ───────── */
+const SHEETS = { // r = 사진 가로÷세로, m = 기본 여백
+  1: { W: 1800, H: 2400, name: '3:4 카드', r: 3 / 4, m: [.32, 0, 0, 0] }, // 사진 폭 = 시트의 36%
+  3: { W: 800, H: 3150, name: '1:4 스트립', r: 3 / 4, m: [.054, .036, .029, .017] },
+  4: { W: 1800, H: 2400, name: '3:4 카드 2×2', r: 5 / 7, m: [.044, .036, .036, .04] },
+}
+const PHONE = { W: 1179, H: 2556, top: 640, bottom: 180, m: [.065, .022, .022, .012] } // iPhone 15/16 Pro; top = 잠금화면 시계 영역, 사진은 칸을 꽉 채움
+const CUTS = { print: [1, 3, 4], iphone: [1, 2] }
+const RATIO = { heart: HEART, puzzle: PUZZLE.w / PUZZLE.h }
+const PRINT_M = { heart: { 1: [.26, 0, 0, 0], 3: [.054, .036, .029, .07], 4: [.044, .036, .036, .055] }, puzzle: { 1: [.11, 0, 0, 0] } } // 인화에서 모양별 여백
+const shapeOf = (s = S) => { const f = FRAMES[s.frame]; return f.clip ? 'clip' : s.format === 'iphone' || f.printShapes ? s.shape : 'rect' }
+const cuts = (s = S) => shapeOf(s) !== 'puzzle' ? CUTS[s.format] : s.format === 'iphone' ? [2] : [1] // 퍼즐: 배경화면은 조각마다 한 컷, 인화는 한 컷이 두 조각에 이어짐
+
+function layout(s = S) { // 4컷은 2×2, 나머지는 세로 한 줄
+  const f = FRAMES[s.frame], n = s.n, phone = s.format === 'iphone', P = phone ? PHONE : SHEETS[n], { W, H } = P
+  const shape = shapeOf(s), pz = phone && shape === 'puzzle', [side, t, b, g] = f.m?.(n, phone) ?? (phone ? P.m : PRINT_M[shape]?.[n] ?? P.m), cols = n === 4 ? 2 : 1, rows = pz ? 1 : n / cols, gap = Math.round(g * H)
+  const heartWall = phone && shape === 'heart', r = RATIO[shape] ?? f.r ?? P.r
+  const top = Math.round(t * H) + (phone ? PHONE.top : 0), bottom = Math.round(b * H) + (phone && !heartWall ? PHONE.bottom : 0), room = H - top - bottom // 하트는 아래 모서리가 비어 하단까지 씀
+  let cw = Math.floor((W - 2 * Math.round(side * W) - (cols - 1) * gap) / cols), ch = Math.floor((room - (rows - 1) * gap) / rows)
+  if (r) { cw = Math.min(cw, Math.floor(ch * r)); ch = Math.round(cw / r) }
+  const gy = f.r && rows > 1 ? Math.floor((room - rows * ch) / (rows - 1)) : gap // 하트는 남는 높이를 컷 사이로, 나머지는 위아래로 나눔
+  const x0 = Math.round((W - cols * cw - (cols - 1) * gap) / 2), y0 = top + Math.floor((room - rows * ch - (rows - 1) * gy) / 2)
+  if (pz) return { W, H, n, phone, cw: ch, ch, gap, x0, y0, end: y0 + ch, puzzle: { x: x0, y: y0, w: cw, h: ch }, // 칸 = 조각 하나를 감싸는 정사각형, 서로 겹침
+    slots: PIECES.map((_, i) => ({ x: Math.round(x0 + i * cw / PUZZLE.w), y: y0 })) }
+  return { W, H, n, phone, cw, ch, gap, x0, y0, end: y0 + rows * ch + (rows - 1) * gy,
+    slots: Array.from({ length: n }, (_, i) => ({ x: x0 + (i % cols) * (cw + gap), y: y0 + Math.floor(i / cols) * (ch + gy) })) }
+}
+function heart(c, x, y, w, h) { // 칸이 어떤 비율이든 하트 비율은 그대로, 가운데에 최대 크기로 맞춤
+  const hw = Math.min(w, h * HEART), hh = hw / HEART, ox = x + (w - hw) / 2, oy = y + (h - hh) / 2, p = (u, v) => [ox + u * hw, oy + v * hh]
+  c.moveTo(...p(.5, .21))
+  c.bezierCurveTo(...p(.44, .07), ...p(.36, 0), ...p(.26, 0))
+  c.bezierCurveTo(...p(.11, 0), ...p(0, .12), ...p(0, .3))
+  c.bezierCurveTo(...p(0, .55), ...p(.3, .75), ...p(.5, 1))
+  c.bezierCurveTo(...p(.7, .75), ...p(1, .55), ...p(1, .3))
+  c.bezierCurveTo(...p(1, .12), ...p(.89, 0), ...p(.74, 0))
+  c.bezierCurveTo(...p(.64, 0), ...p(.56, .07), ...p(.5, .21)); c.closePath()
+}
+function cellPath(c, x, y, w, h, i) { // 지금 고른 프레임의 i번째 컷 모양
+  const shape = shapeOf(), B = w / PUZZLE.h; c.beginPath()
+  if (shape === 'puzzle') S.format === 'iphone' ? puzzlePiece(c, x + .29 * B, y + .29 * B, B, PIECES[i]) : puzzle(c, x, y, w)
+  else if (shape === 'clip') FRAMES[S.frame].clip(c, x, y, w, h)
+  else if (shape === 'heart') heart(c, x, y, w, h)
+  else rr(c, x, y, w, h, Math.min(w, h) * .04) // 모서리 약간 둥글게
+}
+const clipCell = (...a) => { cellPath(...a); a[0].clip() }
+
+/* ───────── state & UI ───────── */
+const S = { frame: 'holly', filter: 'normal', n: 4, format: 'print', shape: 'rect', timer: 3, shots: [], when: new Date() }
+const OPTIONS = { // [제목, 선택지, 설명]
+  frame:  ['프레임', Object.fromEntries(Object.entries(FRAMES).map(([k, f]) => [k, f.name]))],
+  filter: ['효과 · Photo Booth', Object.fromEntries(Object.entries(FILTERS).map(([k, f]) => [k, f.name])), () => FILTERS[S.filter].desc],
+  format: ['크기', { print: '인화', iphone: 'iPhone 배경화면' }],
+  n:      ['컷 수', { 1: '1컷', 2: '2컷', 3: '3컷', 4: '4컷' }, () => (S.format === 'iphone' ? `iPhone 배경화면 ${PHONE.W}×${PHONE.H}` : `${SHEETS[S.n].name} ${SHEETS[S.n].W}×${SHEETS[S.n].H}`)
+    + (shapeOf() === 'puzzle' ? ` · 퍼즐은 ${S.n}컷 전용` : S.format === 'iphone' ? ' · 최대 2컷' : '')],
+  shape:  ['사진 모양', { rect: '사각', heart: '하트', puzzle: '퍼즐' }],
+  timer:  ['타이머', { 3: '3초', 5: '5초', 10: '10초' }],
+}
+const $ = id => document.getElementById(id)
+const sheet = $('sheet'), vctx = sheet.getContext('2d'), controls = $('controls')
+
+for (const [key, [label, opts, desc]] of Object.entries(OPTIONS)) {
+  controls.insertAdjacentHTML('beforeend', `<div class="group" data-key="${key}" style="margin-bottom:16px">
+    <h3>${label}</h3><div class="chips">${Object.entries(opts).map(([v, l]) => `${v === 'ribbon' ? '<i class="br"></i>' : ''}<button data-v="${v}">${l}</button>`).join('')}</div>
+    ${desc ? '<p class="desc"></p>' : ''}</div>`)
+}
+controls.onclick = e => {
+  const b = e.target.closest('button'); if (!b) return
+  const key = b.closest('.group').dataset.key, v = b.dataset.v
+  if (key === 'camera') return useCamera(v)
+  S[key] = isNaN(v) ? v : +v; update()
+}
+
+function update() {
+  const f = FRAMES[S.frame]
+  S.n = cuts().filter(n => n <= S.n).pop() ?? cuts()[0]
+  for (const g of controls.children) for (const b of g.querySelectorAll('button')) {
+    const key = g.dataset.key
+    b.classList.toggle('on', b.dataset.v == S[key])
+    b.hidden = key === 'n' && !CUTS[S.format].includes(+b.dataset.v)
+    b.disabled = key === 'n' && !cuts().includes(+b.dataset.v)
+  }
+  controls.querySelector('[data-key=shape]').classList.toggle('off', !!f.clip || (S.format !== 'iphone' && !f.printShapes))
+  for (const [key, [, , desc]] of Object.entries(OPTIONS)) if (desc) controls.querySelector(`[data-key=${key}] .desc`).textContent = desc()
+  prepare()
+}
+
+function drawCover(c, img, w, h, mirror) {
+  const iw = img.videoWidth || img.width, ih = img.videoHeight || img.height
+  const k = Math.max(w / iw, h / ih), sw = w / k, sh = h / k
+  c.save(); if (mirror) { c.translate(w, 0); c.scale(-1, 1) }
+  c.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, w, h); c.restore()
+}
+
+function renderCell(img, w, h) {
+  const cv = Object.assign(document.createElement('canvas'), { width: w, height: h }), c = cv.getContext('2d', { willReadFrequently: true })
+  drawCover(c, img, w, h); FILTERS[S.filter].fx?.(c, w, h); return cv
+}
+
+/* ───────── 화면: 프레임의 각 컷 자리에 카메라가 들어감 ───────── */
+const camCanvas = document.createElement('canvas')
+let V, count = 0 // V = 화면용(축소) 배경·찍은 컷 캐시, count = 카운트다운 숫자
+function prepare() {
+  const L = layout(), f = FRAMES[S.frame], k = Math.min(1, 1400 / Math.max(L.W, L.H))
+  const layer = paint => { // 원본 좌표로 그리고 화면 크기로 축소
+    const cv = Object.assign(document.createElement('canvas'), { width: Math.round(L.W * k), height: Math.round(L.H * k) }), c = cv.getContext('2d')
+    c.scale(k, k); paint.call(f, c, L); return cv
+  }
+  const bg = layer(f.bg), cw = Math.round(L.cw * k), ch = Math.round(L.ch * k)
+  sheet.width = bg.width; sheet.height = bg.height
+  V = { bg, fg: f.fg && layer(f.fg), cw, ch, slots: L.slots.map(p => ({ x: Math.round(p.x * k), y: Math.round(p.y * k) })),
+    cells: S.shots.slice(0, S.n).map(img => renderCell(img, cw, ch)) }
+}
+
+function draw() {
+  $('reset').hidden = busy || !S.shots.length // 찍거나 불러온 사진이 있을 때만
+  vctx.drawImage(V.bg, 0, 0)
+  const next = V.cells.length // 다음에 찍을 컷
+  let cam = null
+  if (video.readyState >= 2 && next < S.n) {
+    cam = camCanvas; cam.width = V.cw; cam.height = V.ch
+    const c = cam.getContext('2d', { willReadFrequently: true })
+    drawCover(c, video, V.cw, V.ch, mirror()); FILTERS[S.filter].fx?.(c, V.cw, V.ch)
+  }
+  V.slots.forEach(({ x, y }, i) => {
+    const img = V.cells[i] || cam
+    vctx.save(); clipCell(vctx, x, y, V.cw, V.ch, i)
+    if (img) vctx.drawImage(img, x, y)
+    if (!V.cells[i] && (!img || (busy && i !== next))) { vctx.fillStyle = 'rgba(20,16,15,.55)'; vctx.fillRect(x, y, V.cw, V.ch) }
+    vctx.restore()
+  })
+  if (V.fg) vctx.drawImage(V.fg, 0, 0)
+  if (count && next < S.n) {
+    const { x, y } = V.slots[next]
+    vctx.save(); vctx.font = `400 ${Math.round(Math.min(V.cw, V.ch) * .5)}px ${SERIF}`; vctx.textAlign = 'center'; vctx.textBaseline = 'middle'
+    vctx.fillStyle = '#E8E5DF'; vctx.shadowColor = 'rgba(0,0,0,.45)'; vctx.shadowBlur = 30
+    vctx.fillText(count, x + V.cw / 2, y + V.ch / 2); vctx.restore()
+  }
+}
+
+function renderFull() { // 저장용 원본 해상도
+  const L = layout(), f = FRAMES[S.frame], cv = Object.assign(document.createElement('canvas'), { width: L.W, height: L.H }), c = cv.getContext('2d')
+  f.bg(c, L)
+  L.slots.forEach(({ x, y }, i) => { if (S.shots[i]) { c.save(); clipCell(c, x, y, L.cw, L.ch, i); c.drawImage(renderCell(S.shots[i], L.cw, L.ch), x, y); c.restore() } })
+  f.fg?.(c, L)
+  return cv
+}
+
+/* ───────── camera & shooting ───────── */
+const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true })
+video.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none' // WebKit은 문서에 붙은 video만 프레임을 그려줌
+document.body.append(video)
+const TOUCH = matchMedia('(pointer: coarse)').matches // 아이폰·아이패드: 앞/뒤 카메라 전환, 공유 시트로 저장
+const camError = e => { $('msg').textContent = `카메라를 열 수 없어요 (${e.name}).\n카메라 권한을 허용해 주세요. (${TOUCH ? 'Safari로 열고, 설정 › 앱 › Safari › 카메라' : '앱: 시스템 설정 › 개인정보 보호 및 보안 › 카메라'})\n사진 불러오기는 그대로 쓸 수 있어요.` }
+const mirror = () => S.camera !== 'environment' // 후면 카메라는 뒤집지 않음
+const isPhone = label => /iphone|desk view|데스크 뷰/i.test(label)   // 연속성 카메라
+const listCameras = async () => (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput')
+
+async function openCamera(id) { // id = 기기 id, 아이폰에선 'user'(전면)·'environment'(후면)
+  video.srcObject?.getTracks().forEach(t => t.stop())
+  const st = await navigator.mediaDevices.getUserMedia({ video: TOUCH ? { facingMode: id, width: { ideal: 1920 }, height: { ideal: 1440 } } // 4:3이 세로로 들었을 때 더 넓게 잡힘
+    : { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+  const track = st.getVideoTracks()[0]
+  video.srcObject = st; await video.play(); $('msg').textContent = ''
+  S.camera = TOUCH ? id : track.getSettings().deviceId
+  return track
+}
+
+// 기기 이름은 권한을 받은 뒤에만 보여서: 저장된 카메라 → 없으면 기본 카메라로 열고, 아이폰이면 맥북 카메라로 바꿈
+async function initCamera() {
+  if (TOUCH) { await openCamera('user'); return cameraChips([{ deviceId: 'user', label: '전면' }, { deviceId: 'environment', label: '후면' }]) }
+  const saved = localStorage.mondCamera
+  const track = await openCamera(saved).catch(() => openCamera())
+  const cams = await listCameras()
+  if (S.camera !== saved && isPhone(track.label)) {
+    const mac = cams.find(d => /facetime|macbook|built-in|내장/i.test(d.label)) || cams.find(d => !isPhone(d.label))
+    if (mac) await openCamera(mac.deviceId)
+  }
+  localStorage.mondCamera = S.camera
+  cameraChips(cams)
+  navigator.mediaDevices.addEventListener('devicechange', async () => cameraChips(await listCameras()))
+}
+
+function cameraChips(cams) {
+  controls.querySelector('[data-key=camera]')?.remove()
+  if (cams.length > 1) {
+    const g = document.createElement('div'), chips = document.createElement('div')
+    g.className = 'group'; g.style.marginBottom = '16px'; g.dataset.key = 'camera'; chips.className = 'chips'
+    g.append(Object.assign(document.createElement('h3'), { textContent: '카메라' }), chips)
+    for (const d of cams) { const b = Object.assign(document.createElement('button'), { textContent: d.label || '카메라' }); b.dataset.v = d.deviceId; chips.append(b) }
+    controls.prepend(g)
+  }
+  update()
+}
+
+async function useCamera(id) {
+  try { await openCamera(id); localStorage.mondCamera = id } catch (e) { camError(e) }
+  update()
+}
+
+initCamera().catch(camError)
+document.addEventListener('visibilitychange', () => { if (TOUCH && !document.hidden && S.camera && !busy) useCamera(S.camera) }) // 다른 앱에 다녀오면 iOS가 카메라를 끊음
+
+;(function loop() { if (V) draw(); requestAnimationFrame(loop) })()
+
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+let busy = false
+async function shoot() {
+  if (busy || !video.videoWidth) return
+  busy = true; document.body.classList.add('busy'); scrollTo({ top: 0, behavior: 'smooth' }) // 작은 화면에서 미리보기가 보이게
+  S.shots = []; S.when = new Date(); prepare()
+  for (let i = 0; i < S.n; i++) {
+    $('prog').textContent = `${pad2(i + 1)} / ${pad2(S.n)}`
+    for (let t = S.timer; t > 0; t--) { count = t; await sleep(1000) }
+    count = 0
+    const cv = Object.assign(document.createElement('canvas'), { width: video.videoWidth, height: video.videoHeight })
+    drawCover(cv.getContext('2d'), video, cv.width, cv.height, mirror())
+    S.shots.push(cv); V.cells.push(renderCell(cv, V.cw, V.ch))
+    $('flash').classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => $('flash').classList.remove('on')))
+    await sleep(700)
+  }
+  $('prog').textContent = ''; busy = false; document.body.classList.remove('busy')
+}
+
+async function load(files) {
+  const imgs = (await Promise.all([...files].filter(f => f.type.startsWith('image/')).slice(0, 4)
+    .map(f => createImageBitmap(f).catch(() => null)))).filter(Boolean)
+  if (imgs.length) { S.shots = imgs; S.when = new Date(); prepare() }
+}
+
+$('shoot').onclick = shoot
+$('reset').onclick = () => { S.shots = []; $('file').value = ''; prepare() } // 사진만 비움, 프레임·설정은 유지
+$('file').onchange = e => load(e.target.files)
+addEventListener('dragover', e => e.preventDefault())
+addEventListener('drop', e => { e.preventDefault(); load(e.dataTransfer.files) })
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); shoot() } })
+$('save').onclick = () => {
+  const d = S.when, out = renderFull()
+  const name = `mondbooth-${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}${S.format === 'iphone' ? '-iphone' : ''}.png`
+  if (window.webkit?.messageHandlers?.save) return webkit.messageHandlers.save.postMessage({ name, data: out.toDataURL('image/png') }) // 맥 앱
+  out.toBlob(async b => {
+    const files = [new File([b], name, { type: 'image/png' })]
+    if (TOUCH && navigator.canShare?.({ files })) try { return await navigator.share({ files }) } catch (e) { if (e.name === 'AbortError') return } // 아이폰: 공유 시트 › 이미지 저장
+    Object.assign(document.createElement('a'), { href: URL.createObjectURL(b), download: name }).click()
+  })
+}
+
+// ponytail: self-check — 모든 프레임·크기·컷 수에서 컷이 시트 안에 들어가고, 인화 사진은 정해진 비율을 지킴
+for (const frame in FRAMES) for (const format in CUTS) for (const shape of ['rect', 'heart', 'puzzle']) for (const n of cuts({ frame, format, shape })) {
+  const L = layout({ frame, format, shape, n }), r = L.puzzle ? 1 : RATIO[shapeOf({ frame, format, shape })] ?? FRAMES[frame].r ?? (L.phone ? 0 : SHEETS[n].r), last = L.slots.at(-1), right = L.puzzle ? L.puzzle.x + L.puzzle.w : last.x + L.cw
+  console.assert(L.slots.length === n && L.cw > 0 && L.ch > 0 && L.x0 >= 0 && right <= L.W && L.y0 >= 0 && last.y + L.ch <= L.H
+    && (!r || Math.abs(L.cw / L.ch / r - 1) < .01), 'layout', frame, format, shape, n)
+}
+update()
+</script>
+</body>
+</html>
