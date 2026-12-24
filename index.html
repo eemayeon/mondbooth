@@ -31,7 +31,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:36px;padding:18p
 #sheet{display:block;max-width:100%;max-height:100%;background:#1A1716}
 #prog{position:absolute;top:14px;left:14px;padding:6px 12px;border-radius:99px;background:rgba(0,0,0,.65);font-size:13px;font-weight:600;line-height:1.2}
 #prog:empty,#msg:empty{display:none}
-#msg{position:absolute;inset:0;white-space:pre-line;display:grid;place-items:center;padding:32px;text-align:center;line-height:1.8;color:var(--text);background:rgba(11,10,10,.85)}
+#msg{position:absolute;inset:0;pointer-events:none;white-space:pre-line;display:grid;place-items:center;padding:32px;text-align:center;line-height:1.8;color:var(--text);background:rgba(11,10,10,.85)}
 #flash{position:absolute;inset:0;background:#FFF8EE;opacity:0;pointer-events:none;transition:opacity .6s}
 #flash.on{opacity:.85;transition:none}
 .actions{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;height:84px;padding:0 18px}
@@ -52,15 +52,16 @@ h3{margin-bottom:9px;font-size:14px;font-weight:600}
 .chips .br{flex-basis:100%;height:0}
 .group.off{opacity:.35;pointer-events:none}
 .desc{margin-top:8px;white-space:pre-line}
-#adjust{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:min(400px,calc(100% - 20px));padding:7px 8px 7px 16px;border-radius:14px;background:rgba(30,28,29,.92);line-height:1.2}
+#adjust{display:flex;flex-wrap:wrap;align-items:center;align-content:center;justify-content:center;gap:6px 10px;height:84px;padding:0 18px} /* 사진을 고르면 도구 막대 자리에 나옴 */
+#adjust b{font-weight:600;white-space:nowrap}#zoom{flex:1 1 220px;max-width:360px;min-width:0;height:28px;accent-color:var(--rec)}#done{background:var(--text);color:var(--bg);font-weight:600}
 #adjust b{font-weight:600;white-space:nowrap}#adjust input{flex:1;min-width:0;height:30px;accent-color:var(--rec)}#adjust button{padding:9px 11px;font-size:13px}
 .busy aside,.busy .actions{pointer-events:none}.busy aside,.busy .actions>*{opacity:.45}
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:600px){ /* 아이폰: 창이 첫 화면에 다 들어오게 */
-  header{padding:calc(12px + env(safe-area-inset-top)) 16px 0}h1{font-size:26px}.hint,.chips .br{display:none}
+  header{padding:calc(12px + env(safe-area-inset-top)) 16px 0}h1{font-size:26px}.chips .br{display:none}
   main{gap:22px;padding:12px 12px calc(28px + env(safe-area-inset-bottom))}
   .title{height:32px}.viewport{padding:10px;height:calc(100svh - 212px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
-  .actions{padding:0 10px;gap:6px}.side{gap:6px}.ghost{padding:12px 11px;font-size:13px}
+  .actions,#adjust{padding:0 10px}.actions{gap:6px}.side{gap:6px}.ghost{padding:12px 11px;font-size:13px}
   aside{padding:0 4px}.chips{gap:8px}.chips button{padding:11px 16px}
 }
 </style>
@@ -74,16 +75,16 @@ h3{margin-bottom:9px;font-size:14px;font-weight:600}
       <div class="viewport">
         <canvas id="sheet"></canvas>
         <div id="prog"></div><p id="msg"></p><div id="flash"></div>
-        <div id="adjust" hidden><b></b><input id="zoom" type="range" min="1" max="6" step=".01" aria-label="얼굴 사진 확대"><button id="change" class="ghost">바꾸기</button><button id="remove" class="ghost">빼기</button></div>
-        <input id="faceFile" type="file" accept="image/*" hidden>
+        <input id="pick" type="file" accept="image/*" hidden>
       </div>
-      <div class="actions">
+      <div id="adjust" hidden><b></b><input id="zoom" type="range" step=".01" aria-label="사진 확대·축소"><button id="change" class="ghost">바꾸기</button><button id="remove" class="ghost">빼기</button><button id="done" class="ghost">완료</button></div>
+      <div class="actions" id="tools">
         <div class="side"><label class="ghost">사진 불러오기<input id="file" type="file" accept="image/*" multiple hidden></label></div>
         <button id="shoot" class="primary" aria-label="촬영 시작" title="촬영 시작"><svg viewBox="0 0 30 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10.2 1.4 8.4 4H4a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3h-4.400l-1.800-2.600A2 2 0 0 0 18.200.5h-6.400a2 2 0 0 0-1.600.9ZM15 6.800a5.900 5.900 0 1 0 0 11.800 5.900 5.900 0 0 0 0-11.800Zm0 2.200a3.700 3.700 0 1 1 0 7.400A3.700 3.700 0 0 1 15 9Z"/></svg></button>
         <div class="side"><button id="reset" class="ghost" hidden>리셋</button><button id="save" class="ghost">PNG 저장</button></div>
       </div>
     </div>
-    <p class="hint">스페이스바로 촬영 · 사진을 끌어다 놓아도 돼요</p>
+    <p class="hint" id="hint"></p>
   </section>
   <aside>
     <div id="controls"></div>
@@ -228,15 +229,11 @@ function faceHole(c, x, y, k, [cx, cy, r, ...f]) {
   c.closePath()
 }
 const faceHoles = (c, x, y, w) => HOLES.forEach(h => faceHole(c, x, y, w / FRAMES.tele.cell[2], h))
-function paintFaces(c, x, y, w) { // 구멍마다 고른 사진: z = 확대, dx·dy = 구멍 크기 대비 이동
-  const k = w / FRAMES.tele.cell[2]
-  S.faces.forEach((f, i) => {
-    if (!f) return
-    const [cx, cy, r] = HOLES[i], d = Math.ceil(2 * k * (r + 18)), { width: iw, height: ih } = f.img, m = f.z / Math.min(iw, ih), lim = v => (v * m - 1) / 2
-    f.dx = Math.max(-lim(iw), Math.min(lim(iw), f.dx)); f.dy = Math.max(-lim(ih), Math.min(lim(ih), f.dy)) // 사진이 구멍을 항상 덮게
-    const g = (f.cv ??= document.createElement('canvas')).getContext('2d', { willReadFrequently: true }); f.cv.width = f.cv.height = d
-    g.drawImage(f.img, d * (.5 + f.dx - iw * m / 2), d * (.5 + f.dy - ih * m / 2), d * iw * m, d * ih * m); FILTERS[S.filter].fx?.(g, d, d)
-    c.save(); c.beginPath(); faceHole(c, x, y, k, HOLES[i]); c.clip(); c.drawImage(f.cv, x + k * cx - d / 2, y + k * cy - d / 2); c.restore()
+const faceSize = (i, k) => Math.ceil(2 * k * (HOLES[i][2] + 18)) // 구멍을 덮는 정사각형 한 변
+function paintFaces(c, x, y, k, cells) {
+  cells.forEach((cv, i) => {
+    if (!cv) return
+    c.save(); c.beginPath(); faceHole(c, x, y, k, HOLES[i]); c.clip(); c.drawImage(cv, x + k * HOLES[i][0] - cv.width / 2, y + k * HOLES[i][1] - cv.height / 2); c.restore()
   })
 }
 
@@ -321,12 +318,12 @@ function cellPath(c, x, y, w, h, i) { // 지금 고른 프레임의 i번째 컷 
 const clipCell = (...a) => { cellPath(...a); a[0].clip() }
 
 /* ───────── state & UI ───────── */
-const S = { frame: 'holly', filter: 'normal', n: 4, format: 'print', shape: 'rect', timer: 3, shots: [], faces: [null, null, null, null], when: new Date() } // faces = Teletubbies 구멍별 사진
+const S = { frame: 'holly', filter: 'normal', n: 4, format: 'print', shape: 'rect', timer: 3, shots: [], faces: [null, null, null, null], when: new Date() } // shots = 칸별 사진, faces = Teletubbies 구멍별 사진 (toPhoto 참고)
 const FACES = ['보라돌이', '뚜비', '나나', '뽀'] // HOLES 순서
-const tele = () => S.frame === 'tele'
+const tele = () => S.frame === 'tele', parts = () => tele() ? S.faces : S.shots // parts = 하나씩 고르고 움직일 수 있는 사진들
 const OPTIONS = { // [제목, 선택지, 설명]
   frame:  ['프레임', Object.fromEntries(Object.entries(FRAMES).map(([k, f]) => [k, f.name]))],
-  face:   ['얼굴 사진', { ...FACES }, () => '얼굴마다 사진을 따로 고를 수 있어요. 화면의 구멍을 눌러도 돼요.\n비워 둔 얼굴에는 카메라가 나와요.'],
+  face:   ['얼굴 사진', { ...FACES }, () => '얼굴마다 사진을 따로 고를 수 있어요. 화면의 얼굴을 눌러도 돼요.\n비워 둔 얼굴에는 카메라가 나와요.'],
   filter: ['효과', Object.fromEntries(Object.entries(FILTERS).map(([k, f]) => [k, f.name])), () => FILTERS[S.filter].desc],
   format: ['크기', { print: '인화', iphone: 'iPhone 배경화면' }],
   n:      ['컷 수', { 1: '1컷', 2: '2컷', 3: '3컷', 4: '4컷' }, () => { const f = FRAMES[S.frame], p = f.sheet ?? SHEETS[S.n]
@@ -347,7 +344,8 @@ controls.onclick = e => {
   const b = e.target.closest('button'); if (!b) return
   const key = b.closest('.group').dataset.key, v = b.dataset.v
   if (key === 'camera') return useCamera(v)
-  if (key === 'face') return pickFace(+v)
+  if (key === 'face') { if (!S.faces[v]) return pick(+v); sel = +v; return scrollTo({ top: 0, behavior: 'smooth' }) }
+  if (key !== 'filter' && key !== 'timer') sel = -1
   S[key] = isNaN(v) ? v : +v; update()
 }
 
@@ -374,10 +372,19 @@ function drawCover(c, img, w, h, mirror) {
   c.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, w, h); c.restore()
 }
 
-function renderCell(img, w, h) {
-  const cv = Object.assign(document.createElement('canvas'), { width: w, height: h }), c = cv.getContext('2d', { willReadFrequently: true })
-  drawCover(c, img, w, h); FILTERS[S.filter].fx?.(c, w, h); return cv
+// 사진 한 장 = { img, z: 1이면 칸을 꽉 채움, dx·dy: 칸 크기 대비 이동, min: 사진 전체가 보이는 배율 }
+const toPhoto = img => ({ img, z: 1, dx: 0, dy: 0 })
+function renderCell(p, w, h, cv = document.createElement('canvas')) {
+  cv.width = w; cv.height = h
+  const c = cv.getContext('2d', { willReadFrequently: true }), { width: iw, height: ih } = p.img, cover = Math.max(w / iw, h / ih)
+  p.min = Math.min(w / iw, h / ih) / cover; p.z = Math.max(p.min, Math.min(6, p.z))
+  const pw = iw * cover * p.z, ph = ih * cover * p.z, mx = Math.abs(pw / w - 1) / 2, my = Math.abs(ph / h - 1) / 2 // 사진과 칸 가장자리가 어긋나지 않는 범위
+  p.dx = Math.max(-mx, Math.min(mx, p.dx)); p.dy = Math.max(-my, Math.min(my, p.dy))
+  c.fillStyle = '#fff'; c.fillRect(0, 0, w, h) // 축소해서 남는 곳은 흰색
+  c.drawImage(p.img, w * (.5 + p.dx) - pw / 2, h * (.5 + p.dy) - ph / 2, pw, ph); FILTERS[S.filter].fx?.(c, w, h); return cv
 }
+const partSize = i => tele() ? [faceSize(i, V.k), faceSize(i, V.k)] : [V.cw, V.ch]
+const cellOf = (p, i) => p && renderCell(p, ...partSize(i), p.cv ??= document.createElement('canvas')) // 화면용은 캔버스를 다시 씀
 
 /* ───────── 화면: 프레임의 각 컷 자리에 카메라가 들어감 ───────── */
 const camCanvas = document.createElement('canvas')
@@ -391,16 +398,30 @@ function prepare() {
   const bg = layer(f.bg), cw = Math.round(L.cw * k), ch = Math.round(L.ch * k)
   sheet.width = bg.width; sheet.height = bg.height
   V = { bg, fg: f.fg && layer(f.fg), cw, ch, slots: L.slots.map(p => ({ x: Math.round(p.x * k), y: Math.round(p.y * k) })),
-    cells: S.shots.slice(0, S.n).map(img => renderCell(img, cw, ch)) }
+    k: cw / FRAMES.tele.cell[2], cells: [], faces: [] }
+  V.cells = S.shots.slice(0, S.n).map(p => p && renderCell(p, cw, ch, p.cv ??= document.createElement('canvas')))
+  if (tele()) V.faces = S.faces.map(cellOf)
+}
+function partPath(i) { // 화면에서 i번째 사진의 모양
+  const { x, y } = V.slots[tele() ? 0 : i]
+  if (tele()) { vctx.beginPath(); faceHole(vctx, x, y, V.k, HOLES[i]) } else cellPath(vctx, x, y, V.cw, V.ch, i)
+}
+const partNums = () => [...Array(tele() ? HOLES.length : S.n).keys()]
+function plusAt(i) { // 빈 칸의 + 표시 자리
+  if (tele()) return [V.slots[0].x + V.k * (HOLES[i][0] + HOLES[i][2] * .72), V.slots[0].y + V.k * (HOLES[i][1] + HOLES[i][2] * .72)]
+  const { x, y } = V.slots[i], shape = shapeOf(), [u, v] = shape === 'puzzle' ? [V.slots.length > 1 ? .72 : .93, .72] : shape === 'rect' ? [.9, 1 - .1 * V.cw / V.ch] : [.5, .8]
+  return [x + V.cw * u, y + V.ch * v]
 }
 
 function draw() {
-  const face = tele() && !busy && S.faces[sel]
-  $('reset').hidden = busy || !(S.shots.length || tele() && S.faces.some(Boolean)) // 찍거나 불러온 사진이 있을 때만
-  $('adjust').hidden = !face
-  if (face) { $('adjust').firstChild.textContent = FACES[sel]; $('zoom').value = face.z }
+  const p = !busy && parts()[sel], any = S.shots.some(Boolean) || tele() && S.faces.some(Boolean)
+  $('reset').hidden = busy || !any; $('msg').hidden = any // 사진이 있으면 카메라 오류 안내로 가리지 않음
+  $('adjust').hidden = !p; $('tools').hidden = !!p
+  if (p) { $('adjust').firstChild.textContent = tele() ? FACES[sel] : S.n > 1 ? `${sel + 1}번째` : '사진'; $('zoom').min = Math.log(p.min); $('zoom').max = Math.log(6); $('zoom').value = Math.log(p.z) }
+  const hint = p ? `끌어서 옮기고, ${TOUCH ? '두 손가락으로' : '막대나 스크롤로'} 확대·축소해요` : any ? '사진을 누르면 위치와 크기를 바꿀 수 있어요' : `${TOUCH ? '' : '스페이스바로 촬영 · '}빈 칸을 누르면 사진을 넣을 수 있어요`
+  if ($('hint').textContent !== hint) $('hint').textContent = hint
   vctx.drawImage(V.bg, 0, 0)
-  const next = V.cells.length // 다음에 찍을 컷
+  let next = 0; while (V.cells[next]) next++ // 다음에 찍을 컷 = 첫 빈 칸
   let cam = null
   if (video.readyState >= 2 && next < S.n) {
     cam = camCanvas; cam.width = V.cw; cam.height = V.ch
@@ -414,17 +435,18 @@ function draw() {
     if (!V.cells[i] && (!img || (busy && i !== next))) { vctx.fillStyle = 'rgba(20,16,15,.55)'; vctx.fillRect(x, y, V.cw, V.ch) }
     vctx.restore()
   })
-  if (tele()) {
-    const [{ x, y }] = V.slots, k = V.cw / FRAMES.tele.cell[2]
-    paintFaces(vctx, x, y, V.cw)
-    if (!busy) HOLES.forEach((h, i) => { // 화면에만 보이는 표시: 고른 얼굴 = 테두리, 빈 얼굴 = +
-      if (S.faces[i]) { if (i === sel) { vctx.beginPath(); faceHole(vctx, x, y, k, h); vctx.strokeStyle = '#fff'; vctx.lineWidth = 5; vctx.stroke() } return }
-      const px = x + k * (h[0] + h[2] * .72), py = y + k * (h[1] + h[2] * .72), r = k * 30
-      vctx.beginPath(); vctx.arc(px, py, r, 0, 7); vctx.fillStyle = '#fff'; vctx.fill()
-      vctx.fillStyle = '#5A1014'; vctx.fillRect(px - r * .5, py - r * .1, r, r * .2); vctx.fillRect(px - r * .1, py - r * .5, r * .2, r)
-    })
-  }
+  if (tele()) paintFaces(vctx, V.slots[0].x, V.slots[0].y, V.k, V.faces)
   if (V.fg) vctx.drawImage(V.fg, 0, 0)
+  if (!busy) for (const i of partNums()) { // 화면에만 보이는 표시: 고른 사진 = 테두리, 빈 칸 = +
+    if (parts()[i]) { if (i !== sel) continue
+      vctx.strokeStyle = '#0A84FF'; vctx.lineWidth = sheet.height * .006
+      if (S.frame === 'pixel') pixelOutline(vctx, V.slots[i].x, V.slots[i].y, V.cw, V.ch); else { partPath(i); vctx.stroke() }
+      continue
+    }
+    const [x, y] = plusAt(i), r = sheet.height * .016
+    vctx.beginPath(); vctx.arc(x, y, r, 0, 7); vctx.fillStyle = '#fff'; vctx.fill()
+    vctx.fillStyle = '#5A1014'; vctx.fillRect(x - r * .5, y - r * .1, r, r * .2); vctx.fillRect(x - r * .1, y - r * .5, r * .2, r)
+  }
   if (count && next < S.n) {
     const { x, y } = V.slots[next]
     vctx.save(); vctx.font = `700 ${Math.round(Math.min(V.cw, V.ch) * .5)}px Outfit, sans-serif`; vctx.textAlign = 'center'; vctx.textBaseline = 'middle'
@@ -437,7 +459,7 @@ function renderFull() { // 저장용 원본 해상도
   const L = layout(), f = FRAMES[S.frame], cv = Object.assign(document.createElement('canvas'), { width: L.W, height: L.H }), c = cv.getContext('2d')
   f.bg(c, L)
   L.slots.forEach(({ x, y }, i) => { if (S.shots[i]) { c.save(); clipCell(c, x, y, L.cw, L.ch, i); c.drawImage(renderCell(S.shots[i], L.cw, L.ch), x, y); c.restore() } })
-  if (tele()) paintFaces(c, L.x0, L.y0, L.cw)
+  if (tele()) paintFaces(c, L.x0, L.y0, 1, S.faces.map((p, i) => p && renderCell(p, faceSize(i, 1), faceSize(i, 1))))
   f.fg?.(c, L)
   return cv
 }
@@ -504,14 +526,17 @@ let busy = false
 async function shoot() {
   if (busy || !video.videoWidth) return
   busy = true; document.body.classList.add('busy'); scrollTo({ top: 0, behavior: 'smooth' }) // 작은 화면에서 미리보기가 보이게
-  S.shots = []; S.when = new Date(); prepare()
+  sel = -1; S.when = new Date()
+  if (partNums().every(i => S.shots[i]) || tele()) S.shots = [] // 빈 칸만 찍고, 다 차 있으면 처음부터
+  prepare()
   for (let i = 0; i < S.n; i++) {
+    if (S.shots[i]) continue
     $('prog').textContent = `${pad2(i + 1)} / ${pad2(S.n)}`
     for (let t = S.timer; t > 0; t--) { count = t; await sleep(1000) }
     count = 0
     const cv = Object.assign(document.createElement('canvas'), { width: video.videoWidth, height: video.videoHeight })
     drawCover(cv.getContext('2d'), video, cv.width, cv.height, mirror())
-    S.shots.push(cv); V.cells.push(renderCell(cv, V.cw, V.ch))
+    S.shots[i] = toPhoto(cv); V.cells[i] = renderCell(S.shots[i], V.cw, V.ch)
     $('flash').classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => $('flash').classList.remove('on')))
     await sleep(700)
   }
@@ -523,46 +548,61 @@ const readImages = async files => (await Promise.all([...files].filter(f => f.ty
 async function load(files) {
   const imgs = await readImages(files)
   if (!imgs.length) return
-  if (tele() && imgs.length > 1) return imgs.forEach((img, i) => setFace(i, img)) // 여러 장이면 얼굴마다 한 장씩
-  S.shots = imgs; S.when = new Date(); prepare()
+  sel = -1; S.when = new Date()
+  if (tele() && imgs.length > 1) S.faces = [0, 1, 2, 3].map(i => imgs[i] ? toPhoto(shrink(imgs[i])) : S.faces[i]) // 여러 장이면 얼굴마다 한 장씩
+  else S.shots = imgs.map(img => toPhoto(shrink(img)))
+  update()
 }
 
-/* ───────── Teletubbies: 얼굴마다 사진 ───────── */
-let sel = 0, drag = null // sel = 조정 중인 얼굴
-function setFace(i, img) {
-  const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) })
-  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); img.close?.() // 큰 사진은 줄여서 아이폰 메모리를 아낌
-  S.faces[i] = { img: cv, z: 1, dx: 0, dy: 0 }; sel = i; S.when = new Date(); update()
+/* ───────── 사진 고르기·옮기기·확대/축소 ───────── */
+let sel = -1, target = 0 // sel = 조정 중인 사진(-1 없음), target = 파일을 고르는 중인 칸
+const fingers = new Map() // 누르고 있는 손가락(포인터) → [x, y]
+function shrink(img) { // 큰 사진은 줄여서 아이폰 메모리를 아낌
+  const k = Math.min(1, 2400 / Math.max(img.width, img.height)), cv = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) })
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); img.close?.(); return cv
 }
-function pickFace(i) { if (!busy) { sel = i; $('faceFile').value = ''; $('faceFile').click() } }
-function holeAt(e) { // 화면 좌표 → 구멍 번호, 없으면 -1
-  if (!tele() || busy) return -1
-  const b = sheet.getBoundingClientRect(), { W, cell: [x, y] } = { ...FRAMES.tele.sheet, ...FRAMES.tele }, k = W / b.width, px = (e.clientX - b.left) * k - x, py = (e.clientY - b.top) * k - y
-  return HOLES.findIndex(([cx, cy, r]) => Math.hypot(px - cx, py - cy) < r)
+function pick(i) { if (!busy) { target = i; $('pick').value = ''; $('pick').click() } }
+async function put(i, files) { const [img] = await readImages(files); if (img) { parts()[i] = toPhoto(shrink(img)); sel = i; S.when = new Date(); update() } }
+function partAt(e) { // 화면 좌표 → 사진 번호, 없으면 -1
+  if (busy) return -1
+  const b = sheet.getBoundingClientRect(), k = sheet.width / b.width
+  return partNums().findIndex(i => { partPath(i); return vctx.isPointInPath((e.clientX - b.left) * k, (e.clientY - b.top) * k) })
 }
-$('faceFile').onchange = async e => { const i = sel, [img] = await readImages(e.target.files); if (img) setFace(i, img) }
-$('zoom').oninput = e => { const f = S.faces[sel], z = +e.target.value; f.dx *= z / f.z; f.dy *= z / f.z; f.z = z } // 구멍 가운데를 기준으로 확대
-$('change').onclick = () => pickFace(sel)
-$('remove').onclick = () => { S.faces[sel] = null; update() }
-sheet.onclick = e => { const i = holeAt(e); if (i >= 0 && !S.faces[i]) pickFace(i) }
-sheet.addEventListener('touchstart', e => { if (S.faces[holeAt(e.touches[0])]) e.preventDefault() }, { passive: false }) // 사진을 끌 때 페이지가 스크롤되지 않게
-sheet.onpointerdown = e => { const i = holeAt(e); if (S.faces[i]) { sel = i; drag = [e.clientX, e.clientY]; sheet.setPointerCapture(e.pointerId) } }
+function adjust(zoom, mx = 0, my = 0) { // 칸 가운데를 기준으로 zoom배, 화면 px만큼 이동
+  const p = parts()[sel]; if (!p) return
+  const [w, h] = partSize(sel), k = sheet.width / sheet.getBoundingClientRect().width, z = Math.max(p.min, Math.min(6, p.z * zoom))
+  p.dx = p.dx * z / p.z + mx * k / w; p.dy = p.dy * z / p.z + my * k / h; p.z = z
+  V[tele() ? 'faces' : 'cells'][sel] = cellOf(p, sel)
+}
+$('pick').onchange = e => put(target, e.target.files)
+$('zoom').oninput = e => adjust(Math.exp(e.target.value) / parts()[sel].z)
+$('change').onclick = () => pick(sel)
+$('remove').onclick = () => { parts()[sel] = null; sel = -1; update() }
+$('done').onclick = () => sel = -1
+sheet.parentNode.onclick = e => { const i = partAt(e); if (i < 0) sel = -1; else if (!parts()[i]) pick(i) }
+sheet.addEventListener('touchstart', e => { if (fingers.size || parts()[partAt(e.touches[0])]) e.preventDefault() }, { passive: false }) // 사진을 만질 땐 페이지가 스크롤·확대되지 않게
+sheet.addEventListener('wheel', e => { if (sel >= 0 && partAt(e) === sel) { e.preventDefault(); adjust(Math.exp(-e.deltaY * .005)) } }, { passive: false })
+sheet.onpointerdown = e => {
+  const i = partAt(e)
+  if (!fingers.size) { if (!parts()[i]) return; sel = i }
+  fingers.set(e.pointerId, [e.clientX, e.clientY]); sheet.setPointerCapture(e.pointerId)
+}
 sheet.onpointermove = e => {
-  if (!drag) { sheet.style.cursor = holeAt(e) < 0 ? '' : 'pointer'; return }
-  const f = S.faces[sel], d = sheet.getBoundingClientRect().width / FRAMES.tele.sheet.W * 2 * (HOLES[sel][2] + 18)
-  if (f) { f.dx += (e.clientX - drag[0]) / d; f.dy += (e.clientY - drag[1]) / d }
-  drag = [e.clientX, e.clientY]
+  const a = fingers.get(e.pointerId), b = [e.clientX, e.clientY]
+  if (!a) { sheet.style.cursor = partAt(e) < 0 ? '' : 'pointer'; return }
+  const o = [...fingers].find(([id]) => id !== e.pointerId)?.[1], far = q => Math.hypot(q[0] - o[0], q[1] - o[1]) // o = 다른 손가락
+  adjust(o ? far(b) / Math.max(1, far(a)) : 1, (b[0] - a[0]) / fingers.size, (b[1] - a[1]) / fingers.size)
+  fingers.set(e.pointerId, b)
 }
-sheet.onpointerup = sheet.onpointercancel = () => drag = null
+sheet.onpointerup = sheet.onpointercancel = e => fingers.delete(e.pointerId)
 
 $('shoot').onclick = shoot
-$('reset').onclick = () => { S.shots = []; S.faces.fill(null); $('file').value = ''; update() } // 사진만 비움, 프레임·설정은 유지
+$('reset').onclick = () => { S.shots = []; S.faces.fill(null); sel = -1; $('file').value = ''; update() } // 사진만 비움, 프레임·설정은 유지
 $('file').onchange = e => load(e.target.files)
 addEventListener('dragover', e => e.preventDefault())
-addEventListener('drop', async e => { // 구멍 위에 놓으면 그 얼굴에
-  e.preventDefault(); const i = holeAt(e), files = e.dataTransfer.files
-  if (i < 0) return load(files)
-  const [img] = await readImages(files); if (img) setFace(i, img)
+addEventListener('drop', async e => { // 칸 위에 한 장을 놓으면 그 칸에
+  e.preventDefault(); const i = partAt(e), files = e.dataTransfer.files
+  if (i < 0 || files.length > 1) load(files); else put(i, files)
 })
 addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); shoot() } })
 $('save').onclick = () => {
