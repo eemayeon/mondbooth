@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#231F1E">
+<meta name="theme-color" content="#5A1014">
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Mondbooth">
@@ -11,75 +11,82 @@
 <title>Mondbooth</title>
 <!-- ./build.sh → 맥 앱 dist/Mondbooth.dmg, 아이폰용 웹앱 dist/web (HTTPS로 올려야 카메라가 열림)  ·  브라우저로 열 땐: python3 -m http.server 8000 → http://localhost:8000 -->
 <style>
-:root{--bg:#231F1E;--text:#E8E5DF;--sub:#C6C0B9;--label:#A49A87;--muted:#968F83;--hover:#AD9E90;--line:#705E46;
-  --red:#4D1717;--green:#174D38;
-  --serif:Didot,"Bodoni 72",Baskerville,Georgia,serif;--mono:Menlo,"Courier New",monospace}
+@font-face{font-family:Outfit;src:url(fonts/outfit.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--bg:#5A1014;--text:#FBF3EA;--sub:#EBD3C8;--muted:#D3ABA1;--line:rgba(251,243,234,.3);--rec:#FF3B30;
+  --bar:#2C2A2B;--tool:rgba(255,255,255,.13);--font:Outfit,-apple-system,"Apple SD Gothic Neo",sans-serif}
 *{box-sizing:border-box;margin:0}
-body{background:var(--bg);color:var(--text);font:12px/1.6 var(--mono);min-height:100vh}
-header{display:flex;justify-content:space-between;align-items:baseline;padding:20px 32px;border-bottom:1px solid var(--line)}
-h1{font:400 30px var(--serif);letter-spacing:.06em}
-header span,.hint,h3,.desc{color:var(--muted);letter-spacing:.2em;font-size:10px;font-weight:400}
-main{display:grid;grid-template-columns:1fr 360px;gap:36px;padding:28px 32px}
-.stage{display:flex;flex-direction:column;align-items:center;gap:18px;min-width:0}
-.viewport{position:relative;line-height:0}
-#sheet{display:block;max-width:100%;max-height:calc(100vh - 210px);background:#1A1716;box-shadow:0 24px 60px rgba(0,0,0,.45)}
-#prog{color:var(--text);background:rgba(35,31,30,.8);position:absolute;top:12px;left:12px;padding:7px 10px;font-size:11px;letter-spacing:.25em;line-height:1}
-#prog:empty{display:none}
-#msg{position:absolute;inset:0;white-space:pre-line;display:grid;place-items:center;padding:40px;text-align:center;line-height:1.8;color:var(--sub);background:rgba(35,31,30,.85)}
-#msg:empty{display:none}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--text);font:14px/1.5 var(--font);min-height:100vh}
+header{padding:22px 32px 0}
+h1{font-size:32px;font-weight:800;line-height:1.1;letter-spacing:-.02em}
+.hint,.desc{color:var(--muted);font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:36px;padding:18px 32px 28px}
+.stage{display:flex;flex-direction:column;align-items:center;gap:14px;min-width:0}
+/* 맥 Photo Booth 창: 제목 막대 + 검은 화면 + 도구 막대 */
+.booth{width:100%;border-radius:12px;overflow:hidden;background:var(--bar);box-shadow:0 0 0 1px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.18),0 28px 70px rgba(0,0,0,.5)}
+.title{position:relative;display:flex;align-items:center;justify-content:center;height:38px;font-size:13px;font-weight:600;color:#D9D5D4}
+.lights{position:absolute;left:14px;display:flex;gap:8px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#FF5F57}.lights i:nth-child(2){background:#FEBC2E}.lights i:nth-child(3){background:#28C840}
+.viewport{position:relative;display:grid;grid-template:100%/100%;place-items:center;height:calc(100vh - 262px);min-height:300px;padding:18px;background:#0B0A0A}
+#sheet{display:block;max-width:100%;max-height:100%;background:#1A1716}
+#prog{position:absolute;top:14px;left:14px;padding:6px 12px;border-radius:99px;background:rgba(0,0,0,.65);font-size:13px;font-weight:600;line-height:1.2}
+#prog:empty,#msg:empty{display:none}
+#msg{position:absolute;inset:0;white-space:pre-line;display:grid;place-items:center;padding:32px;text-align:center;line-height:1.8;color:var(--text);background:rgba(11,10,10,.85)}
 #flash{position:absolute;inset:0;background:#FFF8EE;opacity:0;pointer-events:none;transition:opacity .6s}
 #flash.on{opacity:.85;transition:none}
-.actions{display:flex;gap:10px}
-button,label.ghost{font:inherit;font-size:11px;letter-spacing:.2em;cursor:pointer;border-radius:0}
-.primary{background:var(--red);color:var(--text);border:1px solid var(--red);padding:14px 36px}
-.primary:hover,.ghost:hover{border-color:var(--hover)}
-.ghost{background:none;border:1px solid var(--line);padding:13px 22px;color:var(--text)}
-aside{display:flex;flex-direction:column;gap:16px}
-h3{margin-bottom:8px;color:var(--label)}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chips button{background:none;color:var(--sub);border:1px solid var(--line);padding:7px 11px;letter-spacing:.04em}
-.chips button:hover{border-color:var(--hover);color:var(--text)}
-.chips button.on{background:var(--green);color:var(--text);border-color:var(--green)}
-.chips button:disabled{opacity:.3;cursor:default;border-color:var(--line);color:var(--sub)}
-.chips .br{flex-basis:100%;height:4px}
-.group.off{opacity:.3;pointer-events:none}
-.desc{margin-top:8px;letter-spacing:.04em}
-.busy aside,.busy .actions{pointer-events:none;opacity:.45}
+.actions{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;height:84px;padding:0 18px}
+.side{display:flex;gap:8px}.side:last-child{justify-content:flex-end}
+button,label.ghost{font:inherit;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button:focus-visible{outline:3px solid #7DB7FF;outline-offset:2px}
+.primary{display:grid;place-items:center;width:60px;height:60px;padding:0;border:0;border-radius:50%;background:var(--rec);color:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18),0 2px 6px rgba(0,0,0,.4)}
+.primary:hover{background:#FF5147}.primary:active{background:#D92C22}
+.primary svg{width:30px}
+.ghost{border:0;border-radius:8px;background:var(--tool);padding:9px 15px;color:var(--text);white-space:nowrap}
+.ghost:hover{background:rgba(255,255,255,.22)}
+h3{margin-bottom:9px;font-size:14px;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chips button{background:none;color:var(--sub);border:1px solid var(--line);border-radius:99px;padding:7px 14px}
+.chips button:hover{border-color:var(--text);color:var(--text)}
+.chips button.on{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:600}
+.chips button:disabled{opacity:.35;cursor:default;border-color:var(--line);color:var(--sub)}
+.chips .br{flex-basis:100%;height:0}
+.group.off{opacity:.35;pointer-events:none}
+.desc{margin-top:8px}
+.busy aside,.busy .actions{pointer-events:none}.busy aside,.busy .actions>*{opacity:.45}
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:600px){ /* 아이폰: 미리보기 한 화면 + 아래 고정 버튼 */
-  header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px}h1{font-size:24px}header span,.hint{display:none}
-  main{gap:22px;padding:14px 16px calc(150px + env(safe-area-inset-bottom))}
-  #sheet{max-height:calc(100svh - 220px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
-  .actions{position:fixed;z-index:1;inset:auto 0 0;flex-wrap:wrap;gap:8px;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
-  button,label.ghost{touch-action:manipulation;-webkit-user-select:none;user-select:none}
-  .busy .actions{opacity:1}.busy .actions>*{opacity:.45}
-  .actions .primary{flex:1 0 100%}.actions .ghost{flex:1;padding:13px 4px;text-align:center;letter-spacing:.06em}
-  .chips{gap:8px}.chips button{font-size:13px;padding:12px 14px}.chips .br{display:none}
+@media (max-width:600px){ /* 아이폰: 창이 첫 화면에 다 들어오게 */
+  header{padding:calc(12px + env(safe-area-inset-top)) 16px 0}h1{font-size:26px}.hint,.chips .br{display:none}
+  main{gap:22px;padding:12px 12px calc(28px + env(safe-area-inset-bottom))}
+  .title{height:32px}.viewport{padding:10px;height:calc(100svh - 212px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+  .actions{padding:0 10px;gap:6px}.side{gap:6px}.ghost{padding:12px 11px;font-size:13px}
+  aside{padding:0 4px}.chips{gap:8px}.chips button{padding:11px 16px}
 }
 </style>
 </head>
 <body>
-<header><h1>Mondbooth</h1><span>A QUIET DECEMBER · PHOTO BOOTH</span></header>
+<header><h1>Mondbooth</h1></header>
 <main>
   <section class="stage">
-    <div class="viewport">
-      <canvas id="sheet"></canvas>
-      <div id="prog"></div><p id="msg"></p><div id="flash"></div>
+    <div class="booth">
+      <div class="title"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>Mondbooth</div>
+      <div class="viewport">
+        <canvas id="sheet"></canvas>
+        <div id="prog"></div><p id="msg"></p><div id="flash"></div>
+      </div>
+      <div class="actions">
+        <div class="side"><label class="ghost">사진 불러오기<input id="file" type="file" accept="image/*" multiple hidden></label></div>
+        <button id="shoot" class="primary" aria-label="촬영 시작" title="촬영 시작"><svg viewBox="0 0 30 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10.2 1.4 8.4 4H4a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3h-4.400l-1.800-2.600A2 2 0 0 0 18.200.5h-6.400a2 2 0 0 0-1.600.9ZM15 6.800a5.900 5.900 0 1 0 0 11.800 5.900 5.900 0 0 0 0-11.800Zm0 2.200a3.700 3.700 0 1 1 0 7.400A3.700 3.700 0 0 1 15 9Z"/></svg></button>
+        <div class="side"><button id="reset" class="ghost" hidden>리셋</button><button id="save" class="ghost">PNG 저장</button></div>
+      </div>
     </div>
-    <div class="actions">
-      <button id="shoot" class="primary">촬영 시작</button>
-      <label class="ghost">사진 불러오기<input id="file" type="file" accept="image/*" multiple hidden></label>
-      <button id="save" class="ghost">PNG 저장</button>
-      <button id="reset" class="ghost" hidden>리셋</button>
-    </div>
-    <p class="hint">SPACE 촬영 · PHOTO BOOTH 사진을 끌어다 놓아도 돼요</p>
+    <p class="hint">스페이스바로 촬영 · 사진을 끌어다 놓아도 돼요</p>
   </section>
   <aside>
     <div id="controls"></div>
   </aside>
 </main>
 <script>
-const CREAM = '#F8F4EC', SERIF = 'Didot, "Bodoni 72", Baskerville, Georgia, serif'
+const CREAM = '#F8F4EC'
 const pad2 = v => String(v).padStart(2, '0')
 
 /* ───────── effects ───────── */
@@ -284,7 +291,7 @@ const clipCell = (...a) => { cellPath(...a); a[0].clip() }
 const S = { frame: 'holly', filter: 'normal', n: 4, format: 'print', shape: 'rect', timer: 3, shots: [], when: new Date() }
 const OPTIONS = { // [제목, 선택지, 설명]
   frame:  ['프레임', Object.fromEntries(Object.entries(FRAMES).map(([k, f]) => [k, f.name]))],
-  filter: ['효과 · Photo Booth', Object.fromEntries(Object.entries(FILTERS).map(([k, f]) => [k, f.name])), () => FILTERS[S.filter].desc],
+  filter: ['효과', Object.fromEntries(Object.entries(FILTERS).map(([k, f]) => [k, f.name])), () => FILTERS[S.filter].desc],
   format: ['크기', { print: '인화', iphone: 'iPhone 배경화면' }],
   n:      ['컷 수', { 1: '1컷', 2: '2컷', 3: '3컷', 4: '4컷' }, () => (S.format === 'iphone' ? `iPhone 배경화면 ${PHONE.W}×${PHONE.H}` : `${SHEETS[S.n].name} ${SHEETS[S.n].W}×${SHEETS[S.n].H}`)
     + (shapeOf() === 'puzzle' ? ` · 퍼즐은 ${S.n}컷 전용` : S.format === 'iphone' ? ' · 최대 2컷' : '')],
@@ -367,7 +374,7 @@ function draw() {
   if (V.fg) vctx.drawImage(V.fg, 0, 0)
   if (count && next < S.n) {
     const { x, y } = V.slots[next]
-    vctx.save(); vctx.font = `400 ${Math.round(Math.min(V.cw, V.ch) * .5)}px ${SERIF}`; vctx.textAlign = 'center'; vctx.textBaseline = 'middle'
+    vctx.save(); vctx.font = `700 ${Math.round(Math.min(V.cw, V.ch) * .5)}px Outfit, sans-serif`; vctx.textAlign = 'center'; vctx.textBaseline = 'middle'
     vctx.fillStyle = '#E8E5DF'; vctx.shadowColor = 'rgba(0,0,0,.45)'; vctx.shadowBlur = 30
     vctx.fillText(count, x + V.cw / 2, y + V.ch / 2); vctx.restore()
   }
