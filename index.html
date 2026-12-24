@@ -103,6 +103,7 @@ const FILTERS = {
 /* ───────── frames ─────────
    m = (n, phone) => [좌우(시트 폭 비율), 위, 아래, 컷 간격(시트 높이 비율)], 없으면 SHEETS·PHONE의 기본 여백
    r = 사진 가로÷세로(없으면 SHEETS 값), bg = 사진 아래, fg = 사진 위, clip = 프레임 고유의 컷 모양,
+   sheet = 전용 용지(1컷·인화 전용이 됨), cell = 그 용지에서 사진 자리 [x, y, w, h],
    printShapes = 인화에서도 사진 모양(사각·하트·퍼즐)을 고를 수 있음 */
 const SANS = 'system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif'
 const HEART = 1.05 // 하트 가로÷세로
@@ -212,6 +213,20 @@ function puzzle(c, x, y, w) { // 1컷: 사진 한 장이 두 조각에 이어짐
   PIECES.forEach((sides, i) => puzzlePiece(c, x + (.29 + i) * B, y + .29 * B, B, sides))
 }
 
+const HOLES = [ // 얼굴 구멍 4개: [중심 x, 중심 y, 평균 반지름, cos·sin 계수 4쌍], 원본 이미지에서 측정, cell 기준 px
+  [423, 128, 121.2, -.5, 1.2, -3.2, -2.8, -.8, 1.1, -2.3, -1], [143, 367, 137.3, -3.9, 6.4, -4.4, 5.7, 1, -.5, .6, 1.8],
+  [707, 558, 129.7, .8, -.7, -2.4, -2.3, -2.7, -.6, 2, -2.6], [361, 667, 135, 1.9, 1.4, -3.6, -1.4, -1.1, -.2, -2.5, -1.7]]
+function faceHoles(c, x, y, w) {
+  const k = w / FRAMES.tele.cell[2]
+  for (const [cx, cy, r, ...f] of HOLES) {
+    for (let i = 0; i < 90; i++) {
+      const a = i * Math.PI / 45, d = f.reduce((s, v, j) => s + v * (j % 2 ? Math.sin : Math.cos)((j >> 1) * a + a), r)
+      c[i ? 'lineTo' : 'moveTo'](x + k * (cx + d * Math.cos(a)), y + k * (cy + d * Math.sin(a)))
+    }
+    c.closePath()
+  }
+}
+
 const FRAMES = {
   holly:  knit('Holly & Bow', 'frames/holly.jpg'),
   green:  knit('Green Argyle', 'frames/green-argyle.jpg'),
@@ -239,6 +254,10 @@ const FRAMES = {
       c.font = `700 ${fs * .75}px ${SANS}`; c.fillText('mondbooth', W * .1, base)
     },
     fg(c, L) { c.strokeStyle = PIXEL; c.lineWidth = L.cw * .014; c.lineCap = 'square'; for (const { x, y } of L.slots) pixelOutline(c, x, y, L.cw, L.ch) } },
+
+  tele: { ...knit('Teletubbies', 'frames/teletubbies.jpg'), printShapes: false, fg: null, // 사진 한 장이 얼굴 구멍 4개 뒤에 깔림
+    sheet: { W: 1350, H: 2400, name: '9:16 카드' }, cell: [336, 938, 842, 811], r: 842 / 811, clip: faceHoles,
+    bg(c, L) { if (this.img.naturalWidth) c.drawImage(this.img, 0, 0, L.W, L.H) } },
 }
 
 /* ───────── layout: 컷 수마다 시트·사진 비율 고정 (레퍼런스에서 잰 값) ───────── */
@@ -252,10 +271,11 @@ const CUTS = { print: [1, 3, 4], iphone: [1, 2] }
 const RATIO = { heart: HEART, puzzle: PUZZLE.w / PUZZLE.h }
 const PRINT_M = { heart: { 1: [.26, 0, 0, 0], 3: [.054, .036, .029, .07], 4: [.044, .036, .036, .055] }, puzzle: { 1: [.11, 0, 0, 0] } } // 인화에서 모양별 여백
 const shapeOf = (s = S) => { const f = FRAMES[s.frame]; return f.clip ? 'clip' : s.format === 'iphone' || f.printShapes ? s.shape : 'rect' }
-const cuts = (s = S) => shapeOf(s) !== 'puzzle' ? CUTS[s.format] : s.format === 'iphone' ? [2] : [1] // 퍼즐: 배경화면은 조각마다 한 컷, 인화는 한 컷이 두 조각에 이어짐
+const cuts = (s = S) => FRAMES[s.frame].sheet ? (s.format === 'print' ? [1] : []) : shapeOf(s) !== 'puzzle' ? CUTS[s.format] : s.format === 'iphone' ? [2] : [1] // 퍼즐: 배경화면은 조각마다 한 컷, 인화는 한 컷이 두 조각에 이어짐
 
 function layout(s = S) { // 4컷은 2×2, 나머지는 세로 한 줄
-  const f = FRAMES[s.frame], n = s.n, phone = s.format === 'iphone', P = phone ? PHONE : SHEETS[n], { W, H } = P
+  const f = FRAMES[s.frame], n = s.n, phone = s.format === 'iphone', P = phone ? PHONE : f.sheet ?? SHEETS[n], { W, H } = P
+  if (f.cell) { const [x, y, cw, ch] = f.cell; return { W, H, n, phone, cw, ch, gap: 0, x0: x, y0: y, end: y + ch, slots: [{ x, y }] } }
   const shape = shapeOf(s), pz = phone && shape === 'puzzle', [side, t, b, g] = f.m?.(n, phone) ?? (phone ? P.m : PRINT_M[shape]?.[n] ?? P.m), cols = n === 4 ? 2 : 1, rows = pz ? 1 : n / cols, gap = Math.round(g * H)
   const heartWall = phone && shape === 'heart', r = RATIO[shape] ?? f.r ?? P.r
   const top = Math.round(t * H) + (phone ? PHONE.top : 0), bottom = Math.round(b * H) + (phone && !heartWall ? PHONE.bottom : 0), room = H - top - bottom // 하트는 아래 모서리가 비어 하단까지 씀
@@ -293,8 +313,9 @@ const OPTIONS = { // [제목, 선택지, 설명]
   frame:  ['프레임', Object.fromEntries(Object.entries(FRAMES).map(([k, f]) => [k, f.name]))],
   filter: ['효과', Object.fromEntries(Object.entries(FILTERS).map(([k, f]) => [k, f.name])), () => FILTERS[S.filter].desc],
   format: ['크기', { print: '인화', iphone: 'iPhone 배경화면' }],
-  n:      ['컷 수', { 1: '1컷', 2: '2컷', 3: '3컷', 4: '4컷' }, () => (S.format === 'iphone' ? `iPhone 배경화면 ${PHONE.W}×${PHONE.H}` : `${SHEETS[S.n].name} ${SHEETS[S.n].W}×${SHEETS[S.n].H}`)
-    + (shapeOf() === 'puzzle' ? ` · 퍼즐은 ${S.n}컷 전용` : S.format === 'iphone' ? ' · 최대 2컷' : '')],
+  n:      ['컷 수', { 1: '1컷', 2: '2컷', 3: '3컷', 4: '4컷' }, () => { const f = FRAMES[S.frame], p = f.sheet ?? SHEETS[S.n]
+    return (S.format === 'iphone' ? `iPhone 배경화면 ${PHONE.W}×${PHONE.H}` : `${p.name} ${p.W}×${p.H}`)
+      + (f.sheet ? ' · 1컷 인화 전용' : shapeOf() === 'puzzle' ? ` · 퍼즐은 ${S.n}컷 전용` : S.format === 'iphone' ? ' · 최대 2컷' : '') }],
   shape:  ['사진 모양', { rect: '사각', heart: '하트', puzzle: '퍼즐' }],
   timer:  ['타이머', { 3: '3초', 5: '5초', 10: '10초' }],
 }
@@ -315,12 +336,13 @@ controls.onclick = e => {
 
 function update() {
   const f = FRAMES[S.frame]
+  if (f.sheet) S.format = 'print'
   S.n = cuts().filter(n => n <= S.n).pop() ?? cuts()[0]
   for (const g of controls.children) for (const b of g.querySelectorAll('button')) {
     const key = g.dataset.key
     b.classList.toggle('on', b.dataset.v == S[key])
     b.hidden = key === 'n' && !CUTS[S.format].includes(+b.dataset.v)
-    b.disabled = key === 'n' && !cuts().includes(+b.dataset.v)
+    b.disabled = key === 'n' ? !cuts().includes(+b.dataset.v) : key === 'format' && b.dataset.v === 'iphone' && !!f.sheet
   }
   controls.querySelector('[data-key=shape]').classList.toggle('off', !!f.clip || (S.format !== 'iphone' && !f.printShapes))
   for (const [key, [, , desc]] of Object.entries(OPTIONS)) if (desc) controls.querySelector(`[data-key=${key}] .desc`).textContent = desc()
